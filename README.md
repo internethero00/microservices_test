@@ -1,40 +1,40 @@
-# Microservices: RabbitMQ + Telegram Notifications
+# Микросервисы: RabbitMQ + Telegram-уведомления
 
-Three NestJS microservices communicating via RabbitMQ, with Telegram notifications.
+Три микросервиса на NestJS, взаимодействующих через RabbitMQ, с отправкой уведомлений в Telegram.
 
 ```
-Client → POST /messages (producer) → RabbitMQ[messages.queue]
-  → consumer-service (process + ACK/NACK + retry via DLX)
+Клиент → POST /messages (producer) → RabbitMQ[messages.queue]
+  → consumer-service (обработка + ACK/NACK + retry через DLX)
   → RabbitMQ[notifications.queue]
   → telegram-service → Telegram Bot API
 ```
 
-## Services
+## Сервисы
 
-| Service | Port | Responsibility |
+| Сервис | Порт | Ответственность |
 |---|---|---|
-| producer-service | 3001 | REST API, publishes to RabbitMQ |
-| consumer-service | 3002 | Consumes messages, processes, forwards notifications |
-| telegram-service | 3003 | Consumes notifications, sends to Telegram |
+| producer-service | 3001 | REST API, публикует сообщения в RabbitMQ |
+| consumer-service | 3002 | Получает сообщения, обрабатывает, пересылает уведомления |
+| telegram-service | 3003 | Получает уведомления, отправляет в Telegram |
 
-## Quick Start
+## Быстрый старт
 
-### 1. Configure environment
+### 1. Настройка окружения
 
 ```bash
 cp .env.example .env
-# Edit .env: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
+# Заполни .env: укажи TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID
 ```
 
-### 2. Start with Docker Compose
+### 2. Запуск через Docker Compose
 
 ```bash
 docker-compose up --build
 ```
 
-RabbitMQ Management UI: http://localhost:15672 (guest / guest)
+Веб-интерфейс RabbitMQ: http://localhost:15672 (guest / guest)
 
-### 3. Send a test message
+### 3. Отправка тестового сообщения
 
 ```bash
 curl -X POST http://localhost:3001/messages \
@@ -48,48 +48,47 @@ curl -X POST http://localhost:3001/messages \
 - Consumer: http://localhost:3002/api
 - Telegram: http://localhost:3003/api
 
-## Local Development (without Docker)
+## Локальная разработка (без Docker)
 
-Prerequisites: Node 20+, running RabbitMQ on localhost:5672
+Требования: Node 20+, запущенный RabbitMQ на localhost:5672
 
 ```bash
-# Each service:
 cd producer-service && npm install && npm run start:dev
 cd consumer-service && npm install && npm run start:dev
 cd telegram-service && npm install && npm run start:dev
 ```
 
-## Running Tests
+## Запуск тестов
 
 ```bash
-# Unit tests
+# Юнит-тесты
 cd producer-service && npm test
 cd consumer-service && npm test
 cd telegram-service && npm test
 
-# E2E tests (no external services needed — RabbitMQ is mocked)
+# E2E-тесты (внешние сервисы не нужны — RabbitMQ замокан)
 cd producer-service && npm run test:e2e
 cd consumer-service && npm run test:e2e
 cd telegram-service && npm run test:e2e
 ```
 
-## Retry / DLX Flow
+## Retry / DLX
 
-Failed messages go through a Dead-Letter Exchange (DLX):
+Сообщения при ошибке проходят через Dead-Letter Exchange (DLX):
 
 ```
 messages.queue (NACK) → messages.dlx → messages.retry.queue (TTL=5s) → messages.queue
 ```
 
-After `MAX_RETRIES` (default 3) the message is acknowledged and discarded (prevents infinite loops).
+После `MAX_RETRIES` попыток (по умолчанию 3) сообщение подтверждается и отбрасывается — это предотвращает бесконечный цикл повторов.
 
-## Environment Variables
+## Переменные окружения
 
-See [.env.example](.env.example) for the full list with descriptions.
+Полный список с описаниями — в файле [.env.example](.env.example).
 
-## Telegram Bot Setup
+## Настройка Telegram-бота
 
-1. Create a bot via [@BotFather](https://t.me/BotFather) — get `TELEGRAM_BOT_TOKEN`
-2. Add the bot to a chat/group
-3. Get the chat ID: `curl https://api.telegram.org/bot<TOKEN>/getUpdates`
-4. Set `TELEGRAM_CHAT_ID` in `.env`
+1. Создай бота через [@BotFather](https://t.me/BotFather) — получи `TELEGRAM_BOT_TOKEN`
+2. Напиши боту любое сообщение
+3. Получи chat ID: `curl https://api.telegram.org/bot<TOKEN>/getUpdates`
+4. Укажи `TELEGRAM_CHAT_ID` в `.env`
