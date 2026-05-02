@@ -1,12 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import axios from 'axios';
 import { ConsumeMessage } from 'amqplib';
 import { TelegramService } from './telegram.service';
-import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
-
-jest.mock('axios');
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+import { RABBITMQ_CONSUMER } from '../rabbitmq/rabbitmq.interfaces';
+import { HTTP_CLIENT } from './http-client.interface';
 
 function makeMsg(content: object): ConsumeMessage {
   return {
@@ -24,20 +21,22 @@ const validDto = {
 
 describe('TelegramService', () => {
   let service: TelegramService;
-  let rabbitmq: jest.Mocked<RabbitmqService>;
+  let rabbitmq: { consume: jest.Mock; ack: jest.Mock; nack: jest.Mock };
+  let httpClient: { post: jest.Mock };
 
   beforeEach(async () => {
+    rabbitmq = {
+      consume: jest.fn().mockResolvedValue(undefined),
+      ack: jest.fn(),
+      nack: jest.fn(),
+    };
+    httpClient = { post: jest.fn().mockResolvedValue({ data: { ok: true } }) };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TelegramService,
-        {
-          provide: RabbitmqService,
-          useValue: {
-            consume: jest.fn().mockResolvedValue(undefined),
-            ack: jest.fn(),
-            nack: jest.fn(),
-          },
-        },
+        { provide: RABBITMQ_CONSUMER, useValue: rabbitmq },
+        { provide: HTTP_CLIENT, useValue: httpClient },
         {
           provide: ConfigService,
           useValue: {
@@ -55,8 +54,6 @@ describe('TelegramService', () => {
     }).compile();
 
     service = module.get(TelegramService);
-    rabbitmq = module.get(RabbitmqService);
-    mockedAxios.post = jest.fn().mockResolvedValue({ data: { ok: true } });
   });
 
   afterEach(() => jest.clearAllMocks());
@@ -65,7 +62,7 @@ describe('TelegramService', () => {
     it('calls Telegram Bot API with formatted message', async () => {
       await service.sendNotification(validDto);
 
-      expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect(httpClient.post).toHaveBeenCalledWith(
         'https://api.telegram.org/bottest-token/sendMessage',
         expect.objectContaining({
           chat_id: '12345',
@@ -76,7 +73,7 @@ describe('TelegramService', () => {
     });
 
     it('propagates Telegram API errors', async () => {
-      mockedAxios.post.mockRejectedValueOnce(new Error('network error'));
+      httpClient.post.mockRejectedValueOnce(new Error('network error'));
 
       await expect(service.sendNotification(validDto)).rejects.toThrow('network error');
     });
@@ -102,7 +99,7 @@ describe('TelegramService', () => {
     });
 
     it('nacks when Telegram API fails (via queue)', async () => {
-      mockedAxios.post.mockRejectedValueOnce(new Error('timeout'));
+      httpClient.post.mockRejectedValueOnce(new Error('timeout'));
       await service.onModuleInit();
       const handler = (rabbitmq.consume as jest.Mock).mock.calls[0][1];
 
@@ -124,7 +121,7 @@ describe('TelegramService', () => {
       await handler(msg);
 
       expect(rabbitmq.ack).toHaveBeenCalledWith(msg);
-      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(httpClient.post).not.toHaveBeenCalled();
     });
   });
 });

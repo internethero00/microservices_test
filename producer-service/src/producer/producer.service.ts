@@ -1,16 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v4 as uuidv4 } from 'uuid';
-import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { RABBITMQ_PUBLISHER, IRabbitmqPublisher } from '../rabbitmq/rabbitmq.interfaces';
 import { CreateMessageDto } from './dto/create-message.dto';
 import { PublishedMessage } from './interfaces/published-message.interface';
+import { ROUTING_KEYS } from './constants';
 
 @Injectable()
 export class ProducerService {
   private readonly logger = new Logger(ProducerService.name);
 
   constructor(
-    private readonly rabbitmq: RabbitmqService,
+    @Inject(RABBITMQ_PUBLISHER) private readonly rabbitmq: IRabbitmqPublisher,
     private readonly config: ConfigService,
   ) {}
 
@@ -22,7 +23,7 @@ export class ProducerService {
     };
 
     const exchange = this.config.get<string>('EXCHANGE_MESSAGES', 'messages.exchange');
-    await this.rabbitmq.publish(exchange, 'messages', message);
+    await this.rabbitmq.publish(exchange, ROUTING_KEYS.MESSAGES, message);
 
     this.logger.log(`Message published: id=${message.id}`);
     return message;

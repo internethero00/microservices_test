@@ -1,7 +1,7 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios from 'axios';
-import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { RABBITMQ_CONSUMER, IRabbitmqConsumer } from '../rabbitmq/rabbitmq.interfaces';
+import { HTTP_CLIENT, IHttpClient } from './http-client.interface';
 import { SendNotificationDto } from './dto/send-notification.dto';
 
 @Injectable()
@@ -11,7 +11,8 @@ export class TelegramService implements OnModuleInit {
   private readonly chatId: string;
 
   constructor(
-    private readonly rabbitmq: RabbitmqService,
+    @Inject(RABBITMQ_CONSUMER) private readonly rabbitmq: IRabbitmqConsumer,
+    @Inject(HTTP_CLIENT) private readonly httpClient: IHttpClient,
     private readonly config: ConfigService,
   ) {
     const token = config.get<string>('TELEGRAM_BOT_TOKEN', '');
@@ -51,7 +52,7 @@ export class TelegramService implements OnModuleInit {
   }
 
   private async callTelegramApi(text: string): Promise<void> {
-    await axios.post(`${this.apiBase}/sendMessage`, {
+    await this.httpClient.post(`${this.apiBase}/sendMessage`, {
       chat_id: this.chatId,
       text,
       parse_mode: 'Markdown',

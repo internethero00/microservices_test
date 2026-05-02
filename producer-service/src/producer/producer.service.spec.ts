@@ -1,20 +1,19 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { ProducerService } from './producer.service';
-import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { RABBITMQ_PUBLISHER } from '../rabbitmq/rabbitmq.interfaces';
 
 describe('ProducerService', () => {
   let service: ProducerService;
-  let rabbitmq: jest.Mocked<RabbitmqService>;
+  let rabbitmq: { publish: jest.Mock };
 
   beforeEach(async () => {
+    rabbitmq = { publish: jest.fn().mockResolvedValue(undefined) };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ProducerService,
-        {
-          provide: RabbitmqService,
-          useValue: { publish: jest.fn().mockResolvedValue(undefined) },
-        },
+        { provide: RABBITMQ_PUBLISHER, useValue: rabbitmq },
         {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue('messages.exchange') },
@@ -23,7 +22,6 @@ describe('ProducerService', () => {
     }).compile();
 
     service = module.get(ProducerService);
-    rabbitmq = module.get(RabbitmqService);
   });
 
   it('returns a message with a UUID id', async () => {

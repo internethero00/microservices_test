@@ -1,19 +1,15 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as amqplib from 'amqplib';
-import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
-
-interface IncomingMessage {
-  id: string;
-  timestamp: string;
-  payload: Record<string, unknown>;
-}
-
-interface Notification {
-  messageId: string;
-  text: string;
-  timestamp: string;
-}
+import {
+  RABBITMQ_CONSUMER,
+  IRabbitmqConsumer,
+  RABBITMQ_PUBLISHER,
+  IRabbitmqPublisher,
+} from '../rabbitmq/rabbitmq.interfaces';
+import { MESSAGE_PROCESSOR, IMessageProcessor } from './message-processor.interface';
+import { IncomingMessage, Notification } from './types';
+import { ROUTING_KEYS } from './constants';
 
 @Injectable()
 export class ConsumerService implements OnModuleInit {
@@ -21,7 +17,9 @@ export class ConsumerService implements OnModuleInit {
   private readonly maxRetries: number;
 
   constructor(
-    private readonly rabbitmq: RabbitmqService,
+    @Inject(RABBITMQ_CONSUMER) private readonly consumer: IRabbitmqConsumer,
+    @Inject(RABBITMQ_PUBLISHER) private readonly publisher: IRabbitmqPublisher,
+    @Inject(MESSAGE_PROCESSOR) private readonly processor: IMessageProcessor,
     private readonly config: ConfigService,
   ) {
     this.maxRetries = parseInt(config.get('MAX_RETRIES', '3'), 10);
@@ -29,7 +27,7 @@ export class ConsumerService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     const queue = this.config.get<string>('QUEUE_MESSAGES', 'messages.queue');
-    await this.rabbitmq.consume(queue, (msg) => this.handleMessage(msg));
+    await this.consumer.consume(queue, (msg) => this.handleMessage(msg));
     this.logger.log(`Consuming from queue: ${queue}`);
   }
 
@@ -40,7 +38,7 @@ export class ConsumerService implements OnModuleInit {
       this.logger.error(
         `Message discarded after ${retryCount} retries: ${msg.content.toString().slice(0, 120)}`,
       );
-      this.rabbitmq.ack(msg);
+      this.consumer.ack(msg);
       return;
     }
 
@@ -49,26 +47,21 @@ export class ConsumerService implements OnModuleInit {
       data = JSON.parse(msg.content.toString()) as IncomingMessage;
     } catch {
       this.logger.error('Malformed message — discarding');
-      this.rabbitmq.ack(msg);
+      this.consumer.ack(msg);
       return;
     }
 
     try {
-      await this.process(data);
+      await this.processor.process(data);
       await this.forwardNotification(data);
-      this.rabbitmq.ack(msg);
-      this.logger.log(`Message processed: id=${data.id}`);
+      this.consumer.ack(msg);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(
         `Processing failed (attempt ${retryCount + 1}/${this.maxRetries}): ${message}`,
       );
-      this.rabbitmq.nack(msg, false);
+      this.consumer.nack(msg, false);
     }
-  }
-
-  private async process(data: IncomingMessage): Promise<void> {
-    this.logger.log(`Processing id=${data.id} payload=${JSON.stringify(data.payload)}`);
   }
 
   private async forwardNotification(data: IncomingMessage): Promise<void> {
@@ -78,7 +71,7 @@ export class ConsumerService implements OnModuleInit {
       text: `Processed: ${JSON.stringify(data.payload)}`,
       timestamp: new Date().toISOString(),
     };
-    await this.rabbitmq.publish(exchange, 'notifications', notification);
+    await this.publisher.publish(exchange, ROUTING_KEYS.NOTIFICATIONS, notification);
   }
 
   private getRetryCount(msg: amqplib.ConsumeMessage): number {
